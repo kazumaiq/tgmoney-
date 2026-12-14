@@ -1,0 +1,179 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CardSlot {
+  WEAPON
+  ARMOR
+  GADGET
+  DRONE
+}
+
+enum CardRarity {
+  COMMON
+  RARE
+  EPIC
+  LEGENDARY
+}
+
+enum RaidStatus {
+  ACTIVE
+  WON
+  EXPIRED
+}
+
+enum TransactionStatus {
+  PENDING
+  PAID
+  FAILED
+}
+
+model User {
+  id                   Int               @id @default(autoincrement())
+  telegramId           BigInt            @unique
+  username             String?
+  firstName            String
+  photoUrl             String?
+  level                Int               @default(1)
+  xp                   Int               @default(0)
+  currentBossOrder     Int               @default(1)
+  energy               Int               @default(100)
+  maxEnergy            Int               @default(100)
+  energyUpdatedAt      DateTime          @default(now())
+  credits              BigInt            @default(500)
+  passiveIncomePerHour Int               @default(50)
+  lastPassiveClaimAt   DateTime          @default(now())
+  vipUntil             DateTime?
+  starterPackBought    Boolean           @default(false)
+  critBuffHitsLeft     Int               @default(0)
+  adsWatchedToday      Int               @default(0)
+  lastAdResetDate      String            @default("")
+  referrerId           BigInt?
+  clanId               Int?
+  createdAt            DateTime          @default(now())
+
+  clan                 Clan?             @relation("ClanMembers", fields: [clanId], references: [id], onDelete: SetNull)
+  ownedClan            Clan?             @relation("ClanOwner")
+  cards                UserCard[]
+  createdRaids         ActiveRaid[]      @relation("RaidCreator")
+  raidParticipations   RaidParticipant[]
+  transactions         Transaction[]
+
+  @@index([clanId])
+  @@index([referrerId])
+}
+
+model Card {
+  id              Int        @id @default(autoincrement())
+  slug            String     @unique
+  name            String
+  slot            CardSlot
+  rarity          CardRarity
+  baseDps         Int
+  baseCritChance  Float
+  baseUpgradeCost Int
+  svgType         String
+
+  userCards       UserCard[]
+}
+
+model UserCard {
+  id         Int     @id @default(autoincrement())
+  userId     Int
+  cardId     Int
+  level      Int     @default(1)
+  copies     Int     @default(1)
+  isEquipped Boolean @default(false)
+
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card       Card    @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cardId])
+  @@index([userId])
+}
+
+model Boss {
+  id             Int          @id @default(autoincrement())
+  levelOrder     Int          @unique
+  name           String
+  title          String
+  isElite        Boolean      @default(false)
+  maxHp          BigInt
+  timeLimitSec   Int
+  rewardCredits  BigInt
+  rewardXp       Int
+  cardDropChance Float
+  svgType        String
+
+  raids          ActiveRaid[]
+}
+
+model ActiveRaid {
+  id           String            @id @default(uuid())
+  inviteCode   String            @unique
+  bossId       Int
+  creatorId    Int
+  currentHp    BigInt
+  maxHp        BigInt
+  expiresAt    DateTime
+  status       RaidStatus        @default(ACTIVE)
+  createdAt    DateTime          @default(now())
+
+  boss         Boss              @relation(fields: [bossId], references: [id])
+  creator      User              @relation("RaidCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  participants RaidParticipant[]
+
+  @@index([creatorId, status])
+  @@index([status, expiresAt])
+}
+
+model RaidParticipant {
+  id                 Int        @id @default(autoincrement())
+  raidId             String
+  userId             Int
+  damageDealt        BigInt     @default(0)
+  hitsCount          Int        @default(0)
+  freeAllyStrikeUsed Boolean    @default(false)
+  rewardClaimed      Boolean    @default(false)
+
+  raid               ActiveRaid @relation(fields: [raidId], references: [id], onDelete: Cascade)
+  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([raidId, userId])
+  @@index([userId])
+}
+
+model Clan {
+  id                Int      @id @default(autoincrement())
+  name              String   @unique
+  tag               String   @unique
+  ownerId           Int      @unique
+  totalWeeklyDamage BigInt   @default(0)
+  maxMembers        Int      @default(20)
+  createdAt         DateTime @default(now())
+
+  owner             User     @relation("ClanOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members           User[]   @relation("ClanMembers")
+
+  @@index([totalWeeklyDamage(sort: Desc)])
+}
+
+model Transaction {
+  id                      Int               @id @default(autoincrement())
+  userId                  Int
+  payload                 String            @unique
+  itemSlug                String
+  starsAmount             Int
+  telegramPaymentChargeId String?           @unique
+  status                  TransactionStatus @default(PENDING)
+  createdAt               DateTime          @default(now())
+
+  user                    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

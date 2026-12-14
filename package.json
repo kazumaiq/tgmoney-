@@ -1,0 +1,20 @@
+{
+  "name": "cyber-syndicate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CYBER SYNDICATE — Cooperative Cyberpunk Card RPG Telegram Mini App + Bot",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev:server": "npm --workspace=server run dev",
+    "dev:client": "npm --workspace=client run dev",
+    "build": "npm --workspace=server run build && npm --workspace=client run build",
+    "typecheck": "npm --workspace=server run typecheck && npm --workspace=client run typecheck",
+    "db:generate": "npm --workspace=server run db:generate",
+    "db:push": "npm --workspace=server run db:push",
+    "db:migrate": "npm --workspace=server run db:migrate",
+    "db:seed": "npm --workspace=server run db:seed"
+  }
+}

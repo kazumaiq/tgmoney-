@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cyber_syndicate_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cyber
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cyber_secret_password}
+      POSTGRES_DB: cyber_syndicate
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cyber -d cyber_syndicate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: cyber_syndicate_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------- Production (docker compose --profile prod up -d) ----------
+  api:
+    profiles: ["prod"]
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:20-slim}
+    container_name: cyber_syndicate_api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DEV_MOCK_AUTH: "false"
+      PORT: "3001"
+      DATABASE_URL: postgresql://cyber:${POSTGRES_PASSWORD:-cyber_secret_password}@postgres:5432/cyber_syndicate?schema=public
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Cloudflare Tunnel: публикует api наружу по HTTPS без открытых портов и белого IP
+  cloudflared:
+    profiles: ["prod"]
+    image: cloudflare/cloudflared:latest
+    container_name: cyber_syndicate_tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  redis_data:
