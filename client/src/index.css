@@ -572,3 +572,4 @@ nav button svg {
     font-size: 18px;
   }
 }
+@media(max-width:360px){.brand button{font-size:10px;gap:3px}.brand b{font-size:14px}}

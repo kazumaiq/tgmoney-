@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci --include=dev",
+  "buildCommand": "npm run build:vercel",
+  "outputDirectory": "client/dist",
+  "functions": {
+    "api/game.mjs": {
+      "includeFiles": "{server/dist/**,node_modules/.prisma/client/**}",
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {"source": "/api/:path*", "destination": "/api/game"},
+    {"source": "/health", "destination": "/api/game"},
+    {"source": "/telegram/webhook", "destination": "/api/game"},
+    {"source": "/adsgram/reward", "destination": "/api/game"},
+    {"source": "/media/stories/:path*", "destination": "/api/game"}
+  ]
+}

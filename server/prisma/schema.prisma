@@ -186,3 +186,10 @@ model Transaction {
 model Season {
   monday String @id
 }
+
+model Story {
+  id String @id
+  data Bytes
+  expiresAt DateTime
+  @@index([expiresAt])
+}

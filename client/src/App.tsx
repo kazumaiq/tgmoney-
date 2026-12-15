@@ -112,7 +112,10 @@ export default function App() {
       await loadAllData();
     };
 
-    void bootstrap();
+    void bootstrap().then(() => {
+      if (import.meta.env.VITE_REGISTER_BOT === 'true')
+        void api.connectBot().catch(() => notify('Не удалось подключить бота. Открой игру повторно.'));
+    });
   }, [loadAllData, notify]);
 
   useEffect(() => {

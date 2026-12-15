@@ -1,5 +1,7 @@
 # CYBER SYNDICATE — Telegram Mini App + Bot (Карточная RPG)
 
+[Запуск на Vercel с одним HTTPS-адресом](./DEPLOY_VERCEL.md)
+
 Полноценный MVP кооперативной карточной RPG в сеттинге киберпанка/хакерских синдикатов для Telegram Mini Apps с монетизацией через **Telegram Stars (`XTR`)**, рекламой **AdsGram**, виральными рейдами по диплинкам, кланами и генератором карточек для **Telegram Stories**.
 
 <img src="./docs/raid.png" width="300" alt="Экран рейда на мобильном устройстве" />

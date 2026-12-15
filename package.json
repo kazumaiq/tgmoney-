@@ -15,6 +15,7 @@
     "db:generate": "npm --workspace=server run db:generate",
     "db:push": "npm --workspace=server run db:push",
     "db:migrate": "node --env-file=.env node_modules/prisma/build/index.js migrate deploy --schema server/prisma/schema.prisma",
-    "db:seed": "npm --workspace=server run db:seed"
+    "db:seed": "npm --workspace=server run db:seed",
+    "build:vercel": "node server/scripts/vercel-build.mjs"
   }
 }

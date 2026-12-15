@@ -35,6 +35,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  connectBot:()=>request('/api/bot/connect',{method:'POST'}),
   getProfile: () =>
     request<{
       user: UserProfile;

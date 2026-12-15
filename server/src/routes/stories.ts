@@ -1,3 +1,4 @@
+import { prisma } from '../lib/prisma.js';
 import crypto from 'crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -38,6 +39,13 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const id = crypto.randomUUID();
+    if (process.env.VERCEL) {
+      await prisma.story.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+      await prisma.story.create({
+        data: { id, data: buffer, expiresAt: new Date(Date.now() + STORY_TTL_SEC * 1000) },
+      });
+      return { id, url: publicBaseUrl(request) + '/media/stories/' + id + '.png' };
+    }
     let stored = false;
     if (redis.status === 'ready') {
       try {
@@ -69,6 +77,10 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const id = parsed.data.file.slice(0, 36);
 
     let data: Buffer | null = null;
+    if (process.env.VERCEL) {
+      const story = await prisma.story.findFirst({ where: { id, expiresAt: { gt: new Date() } } });
+      if (story) data = Buffer.from(story.data);
+    }
     if (redis.status === 'ready') {
       const raw = await redis.get(`story:${id}`).catch(() => null);
       if (raw) data = Buffer.from(raw, 'base64');

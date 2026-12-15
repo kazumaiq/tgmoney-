@@ -15,6 +15,7 @@ COPY server/package.json server/package.json
 COPY client/package.json client/package.json
 RUN npm ci --workspace=server
 
+COPY shared shared
 COPY server server
 WORKDIR /app/server
 RUN npx prisma generate && npm run build
