@@ -34,6 +34,8 @@ enum TransactionStatus {
 }
 
 model User {
+  weeklyDamage BigInt @default(0)
+  adReceipts Int @default(0)
   id                   Int               @id @default(autoincrement())
   telegramId           BigInt            @unique
   username             String?
@@ -133,6 +135,7 @@ model ActiveRaid {
 }
 
 model RaidParticipant {
+  droppedCardId Int?
   id                 Int        @id @default(autoincrement())
   raidId             String
   userId             Int
@@ -164,6 +167,8 @@ model Clan {
 }
 
 model Transaction {
+  droppedCardId Int?
+  checkoutAt DateTime?
   id                      Int               @id @default(autoincrement())
   userId                  Int
   payload                 String            @unique
@@ -176,4 +181,8 @@ model Transaction {
   user                    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model Season {
+  monday String @id
 }

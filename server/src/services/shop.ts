@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { Card, UserCard } from '@prisma/client';
-import { prisma } from '../lib/prisma.js';
+import { prisma as root } from '../lib/prisma.js';
 import { grantCardToUser, rollCardByRarityWeights, VIP_MAX_ENERGY } from './game.js';
 
 export interface ShopItemDefinition {
@@ -74,103 +74,124 @@ export interface FulfillmentResult {
  */
 export async function fulfillStarsTransaction(
   payload: string,
-  telegramPaymentChargeId: string
+  telegramPaymentChargeId: string,
+  payer: bigint,
+  currency: string,
+  amount?: number,
 ): Promise<FulfillmentResult> {
-  // Check idempotency by charge ID first
-  const existingByCharge = await prisma.transaction.findUnique({
-    where: { telegramPaymentChargeId },
-  });
-  if (existingByCharge && existingByCharge.status === 'PAID') {
-    return { alreadyPaid: true, itemSlug: existingByCharge.itemSlug };
-  }
-
-  const tx = await prisma.transaction.findUnique({ where: { payload } });
-  if (!tx) {
-    throw new Error(`Transaction not found for payload: ${payload}`);
-  }
-  if (tx.status === 'PAID') {
-    return { alreadyPaid: true, itemSlug: tx.itemSlug };
-  }
-
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: tx.userId } });
-  const result: FulfillmentResult = {
-    alreadyPaid: false,
-    itemSlug: tx.itemSlug,
-  };
-
-  if (tx.itemSlug === 'starter_pack') {
-    if (user.starterPackBought) {
-      await prisma.transaction.update({
-        where: { id: tx.id },
-        data: { status: 'FAILED' },
-      });
-      throw new Error('Starter pack already bought');
+  return root.$transaction(async (prisma) => {
+    await prisma.$queryRaw`SELECT id FROM "User" WHERE "telegramId"=${payer} FOR UPDATE`;
+    const order = await prisma.transaction.findUniqueOrThrow({
+      where: { payload },
+      include: { user: true },
+    });
+    if (
+      currency !== 'XTR' ||
+      payer !== order.user.telegramId ||
+      (amount !== undefined && amount !== order.starsAmount) ||
+      order.status === 'FAILED'
+    )
+      throw Error('Invalid payment');
+    // Check idempotency by charge ID first
+    const existingByCharge = await prisma.transaction.findUnique({
+      where: { telegramPaymentChargeId },
+    });
+    if (existingByCharge && existingByCharge.status === 'PAID') {
+      return { alreadyPaid: true, itemSlug: existingByCharge.itemSlug };
     }
-    const epicCard = await rollCardByRarityWeights({ EPIC: 100 });
-    const granted = await grantCardToUser(user.id, epicCard.id);
 
-    await prisma.user.update({
-      where: { id: user.id },
+    const tx = await prisma.transaction.findUnique({ where: { payload } });
+    if (!tx) {
+      throw new Error(`Transaction not found for payload: ${payload}`);
+    }
+    if (tx.status === 'PAID') {
+      return { alreadyPaid: true, itemSlug: tx.itemSlug };
+    }
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: tx.userId } });
+    const result: FulfillmentResult = {
+      alreadyPaid: false,
+      itemSlug: tx.itemSlug,
+    };
+
+    if (tx.itemSlug === 'starter_pack') {
+      if (user.starterPackBought) {
+        await prisma.transaction.update({
+          where: { id: tx.id },
+          data: { status: 'FAILED' },
+        });
+        throw new Error('Starter pack already bought');
+      }
+      const epicCard = await rollCardByRarityWeights({ EPIC: 100 }, prisma);
+      const granted = await grantCardToUser(user.id, epicCard.id, prisma);
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          starterPackBought: true,
+          energy: { increment: 100 },
+          credits: { increment: 5000n },
+        },
+      });
+      result.grantedCredits = 5000;
+      result.grantedEnergy = 100;
+      result.droppedCard = {
+        card: granted.userCard.card,
+        userCard: granted.userCard,
+        isNew: granted.isNew,
+      };
+    } else if (tx.itemSlug === 'energy_full') {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { energy: { increment: 100 } },
+      });
+      result.grantedEnergy = 100;
+    } else if (tx.itemSlug === 'crit_scroll_5') {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { critBuffHitsLeft: { increment: 5 } },
+      });
+      result.grantedCritHits = 5;
+    } else if (tx.itemSlug === 'vip_week') {
+      const baseDate =
+        user.vipUntil && user.vipUntil.getTime() > Date.now() ? user.vipUntil : new Date();
+      const newVipUntil = new Date(baseDate.getTime() + 7 * 24 * 60 * 60 * 1000);
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          vipUntil: newVipUntil,
+          maxEnergy: VIP_MAX_ENERGY,
+        },
+      });
+      result.vipUntil = newVipUntil.toISOString();
+    } else if (tx.itemSlug === 'legendary_case') {
+      const rolledCard = await rollCardByRarityWeights(
+        {
+          RARE: 75,
+          EPIC: 20,
+          LEGENDARY: 5,
+        },
+        prisma,
+      );
+      const granted = await grantCardToUser(user.id, rolledCard.id, prisma);
+      result.droppedCard = {
+        card: granted.userCard.card,
+        userCard: granted.userCard,
+        isNew: granted.isNew,
+      };
+    } else {
+      throw new Error(`Unknown shop item slug: ${tx.itemSlug}`);
+    }
+
+    await prisma.transaction.update({
+      where: { id: tx.id },
       data: {
-        starterPackBought: true,
-        energy: { increment: 100 },
-        credits: { increment: 5000n },
+        status: 'PAID',
+        droppedCardId: result.droppedCard?.card.id,
+        telegramPaymentChargeId,
       },
     });
-    result.grantedCredits = 5000;
-    result.grantedEnergy = 100;
-    result.droppedCard = {
-      card: granted.userCard.card,
-      userCard: granted.userCard,
-      isNew: granted.isNew,
-    };
-  } else if (tx.itemSlug === 'energy_full') {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { energy: { increment: 100 } },
-    });
-    result.grantedEnergy = 100;
-  } else if (tx.itemSlug === 'crit_scroll_5') {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { critBuffHitsLeft: { increment: 5 } },
-    });
-    result.grantedCritHits = 5;
-  } else if (tx.itemSlug === 'vip_week') {
-    const baseDate =
-      user.vipUntil && user.vipUntil.getTime() > Date.now() ? user.vipUntil : new Date();
-    const newVipUntil = new Date(baseDate.getTime() + 7 * 24 * 60 * 60 * 1000);
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        vipUntil: newVipUntil,
-        maxEnergy: VIP_MAX_ENERGY,
-      },
-    });
-    result.vipUntil = newVipUntil.toISOString();
-  } else if (tx.itemSlug === 'legendary_case') {
-    const rolledCard = await rollCardByRarityWeights({
-      RARE: 75,
-      EPIC: 20,
-      LEGENDARY: 5,
-    });
-    const granted = await grantCardToUser(user.id, rolledCard.id);
-    result.droppedCard = {
-      card: granted.userCard.card,
-      userCard: granted.userCard,
-      isNew: granted.isNew,
-    };
-  } else {
-    throw new Error(`Unknown shop item slug: ${tx.itemSlug}`);
-  }
 
-  await prisma.transaction.update({
-    where: { id: tx.id },
-    data: {
-      status: 'PAID',
-      telegramPaymentChargeId,
-    },
+    return result;
   });
-
-  return result;
 }

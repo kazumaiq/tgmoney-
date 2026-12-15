@@ -14,7 +14,7 @@
     "typecheck": "npm --workspace=server run typecheck && npm --workspace=client run typecheck",
     "db:generate": "npm --workspace=server run db:generate",
     "db:push": "npm --workspace=server run db:push",
-    "db:migrate": "npm --workspace=server run db:migrate",
+    "db:migrate": "node --env-file=.env node_modules/prisma/build/index.js migrate deploy --schema server/prisma/schema.prisma",
     "db:seed": "npm --workspace=server run db:seed"
   }
 }

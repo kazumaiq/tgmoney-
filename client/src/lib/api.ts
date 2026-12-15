@@ -49,12 +49,13 @@ export const api = {
       method: 'POST',
     }),
 
-  getCurrentRaid: () =>
+  getCurrentRaid: (id?: string) =>
     request<{
       raid: RaidDTO | null;
       currentBoss: BossDTO | null;
       bosses: BossDTO[];
-    }>('/api/raids/current'),
+      victory: { card: CardDTO | null } | null;
+    }>('/api/raids/current' + (id ? '?id=' + encodeURIComponent(id) : '')),
 
   startRaid: (bossOrder?: number) =>
     request<{ raid: RaidDTO }>('/api/raids/start', {
@@ -158,6 +159,7 @@ export const api = {
       devMockPayments: boolean;
     }>('/api/shop/items'),
 
+  order: (id: number) => request<{ status: string; card: CardDTO | null }>('/api/shop/orders/' + id),
   createInvoice: (itemSlug: string) =>
     request<{
       transactionId: number;

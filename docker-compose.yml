@@ -39,7 +39,7 @@ services:
       context: .
       dockerfile: server/Dockerfile
       args:
-        NODE_IMAGE: ${NODE_IMAGE:-node:20-slim}
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-slim}
     container_name: cyber_syndicate_api
     restart: unless-stopped
     env_file: .env

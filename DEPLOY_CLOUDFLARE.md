@@ -1,231 +1,100 @@
-# Деплой CYBER SYNDICATE на Cloudflare (бесплатный тариф)
+# CYBER SYNDICATE на Cloudflare Free
 
-## Что и где будет работать
+Cloudflare Pages отдаёт собранный React-клиент. Cloudflare Tunnel связывает публичный HTTPS-адрес с Fastify. Бот, API, PostgreSQL и Redis работают в Docker на вашем ПК или сервере. Для постоянной игры эта машина должна оставаться включённой, с доступом в интернет. В Windows установите Docker Desktop с Linux-контейнерами и отключите сон при работе от сети.
 
-| Часть | Где | Стоимость |
-|---|---|---|
-| Фронтенд (React Mini App) | **Cloudflare Pages** | $0 |
-| HTTPS-домен для API и вебхука бота | **Cloudflare Tunnel** (Zero Trust Free) | $0 |
-| API (Fastify) + бот (grammy) + PostgreSQL + Redis | Docker на **любой своей машине**: домашний ПК, старый ноутбук, Raspberry Pi, бесплатная VM (Oracle Cloud Always Free, Google Cloud e2-micro) | $0 |
+Без своей DNS-зоны можно протестировать игру через временный адрес. Для постоянного варианта нужен домен в Cloudflare. Домен и аренда сервера могут стоить денег. Порты роутера открывать не требуется.
 
-> [!IMPORTANT]
-> **Почему бэкенд не на Cloudflare Workers.** Workers — это не Node.js-сервер: там нет постоянного процесса и TCP-подключений к PostgreSQL/Redis, а бесплатный лимит CPU — 10 мс на запрос. Fastify + Prisma + ioredis + бот на long-polling там не запустятся без полного переписывания на D1/KV/Durable Objects. Поэтому Cloudflare даёт хостинг фронтенда, HTTPS, домен и защиту, а сам бэкенд работает в Docker и выходит в интернет через туннель. Ни белый IP, ни открытые порты, ни свой SSL-сертификат не нужны.
+## 1. Подготовьте проект
 
-Схема:
-
-```
-Telegram ──HTTPS──► app.<домен> (Cloudflare Pages: статика React)
-     │                    │ fetch /api/*
-     │                    ▼
-     └─webhook──► api.<домен> ──Cloudflare Tunnel──► cloudflared ──► api:3001 ──► postgres / redis
-```
-
----
-
-## Шаг 0. Что понадобится
-
-1. Аккаунт Cloudflare (бесплатный).
-2. **Домен, добавленный в Cloudflare.** Для именованного туннеля со стабильным адресом он обязателен. Подойдёт любой дешёвый домен: перенесите его NS-записи на Cloudflare (Dashboard → *Add a site* → тариф **Free**).
-   - Без домена фронтенд всё равно будет на `*.pages.dev`, но API придётся запускать через быстрый туннель `trycloudflare.com`. Его адрес меняется при каждом перезапуске, поэтому этот вариант подходит только для теста (см. [Приложение А](#приложение-а-быстрый-тест-без-домена)).
-3. Машина с Docker, которая работает 24/7 (Linux, macOS или Windows + WSL2), минимум 1 ГБ RAM.
-4. Бот, созданный в `@BotFather`, и его `BOT_TOKEN` (см. README, раздел 1).
-
----
-
-## Шаг 1. Создать туннель Cloudflare для API
-
-1. Откройте **Cloudflare Dashboard → Zero Trust** (при первом входе выберите план **Free**; карта может потребоваться, но списаний не будет).
-2. **Networks → Tunnels → Create a tunnel** → тип **Cloudflared** → имя, например `cyber-syndicate`.
-3. На экране установки выберите **Docker** и скопируйте токен — длинную строку после `--token`. Это `CLOUDFLARE_TUNNEL_TOKEN`.
-4. Вкладка **Public Hostname → Add a public hostname**:
-   - **Subdomain:** `api`  **Domain:** `ваш-домен.com`
-   - **Service:** `HTTP`  **URL:** `api:3001`
-
-   (`api` — имя сервиса в `docker-compose.yml`; cloudflared работает в той же Docker-сети.)
-5. Сохраните. DNS-запись `api.ваш-домен.com` Cloudflare создаст сам.
-
----
-
-## Шаг 2. Запустить бэкенд в Docker
-
-На сервере или ПК:
+В терминале на машине с Docker выполните команды. В Windows можно использовать Git Bash.
 
 ```bash
-git clone https://github.com/kazumaiq/tgmoney-.git cyber-syndicate
-cd cyber-syndicate
+git clone https://github.com/kazumaiq/tgmoney-.git
+cd tgmoney-
 cp .env.example .env
+docker compose version
 ```
 
-Отредактируйте `.env`:
+Через [@BotFather](https://t.me/BotFather) создайте бота командой /newbot. Сохраните токен в .env. Включите inline через /setinline. Выберите короткое имя Mini App, например play.
+
+## 2. Создайте Pages
+
+Откройте [панель Cloudflare](https://dash.cloudflare.com/), Workers & Pages, создание приложения, Pages, подключение Git. Разрешите доступ к kazumaiq/tgmoney- и выберите этот репозиторий. Если проект получает другой адрес, скопируйте фактический URL из панели.
+
+| Настройка | Значение |
+| --- | --- |
+| Production branch | main |
+| Root directory | корень репозитория, оставить пустым |
+| Framework preset | None |
+| Build command | npm ci --workspace=client --include=dev && npm run build --workspace=client |
+| Build output directory | client/dist |
+| NODE_VERSION | 22 |
+| SKIP_DEPENDENCY_INSTALL | true |
+| VITE_API_URL | https://api.example.com |
+| VITE_BOT_USERNAME | имя бота без @ |
+| VITE_APP_NAME | play |
+| VITE_DEV_MOCK_AUTH | false |
+| VITE_ADSGRAM_BLOCK_ID | идентификатор Rewarded из AdsGram, можно добавить позже |
+
+Замените example.com своим доменом. Для временного запуска можно пока оставить VITE_API_URL пустым. После каждой правки VITE_* повторите сборку в Deployments. Не добавляйте токены, секреты или пароль базы в Pages. Все VITE_* видны пользователям.
+
+## 3. Настройте сервер
+
+Для постоянного адреса откройте в Cloudflare раздел Networking / Tunnels или Zero Trust / Networks / Connectors. Создайте Cloudflared Tunnel, выберите Docker и скопируйте только токен из команды установки. В опубликованных приложениях (Published application routes) добавьте hostname api.example.com, тип HTTP, сервис api:3001. Имя api соответствует контейнеру в общей сети Compose. Не ставьте интерактивную авторизацию Access перед этим адресом.
+
+В .env замените значения. WEBAPP_URL должен точно совпадать с адресом Pages, без пути и последнего слеша. Сгенерируйте три разных значения командой openssl rand -hex 32 для пароля БД и двух секретов. Пароль задайте до первого создания тома БД.
 
 ```dotenv
 NODE_ENV=production
 DEV_MOCK_AUTH=false
-PORT=3001
-
-BOT_TOKEN=1234567890:ВАШ_РЕАЛЬНЫЙ_ТОКЕН
-BOT_USERNAME=ИмяВашегоБота        # без @
-APP_NAME=play                     # short name из /newapp в BotFather
-
-# URL фронтенда на Cloudflare Pages (шаг 3)
-WEBAPP_URL=https://app.ваш-домен.com
-
-# Бот принимает обновления через вебхук на туннель
+VITE_DEV_MOCK_AUTH=false
+BOT_TOKEN=токен_из_BotFather
+BOT_USERNAME=имя_бота_без_собаки
+APP_NAME=play
 BOT_MODE=webhook
-WEBHOOK_URL=https://api.ваш-домен.com/api/telegram/webhook
-WEBHOOK_SECRET=придумайте_длинную_случайную_строку   # openssl rand -hex 32
-
-# Публичный адрес API — нужен для картинок Stories
-PUBLIC_API_URL=https://api.ваш-домен.com
-
-# Пароль Postgres (используется docker-compose)
-POSTGRES_PASSWORD=сложный_пароль
-
-# Токен туннеля из шага 1
-CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoi...
+WEBAPP_URL=https://your-game.pages.dev
+PUBLIC_API_URL=https://api.example.com
+WEBHOOK_URL=https://api.example.com/telegram/webhook
+WEBHOOK_SECRET=первый_секрет
+ADSGRAM_SECRET=второй_секрет
+POSTGRES_PASSWORD=случайный_пароль_hex
+CLOUDFLARE_TUNNEL_TOKEN=токен_туннеля
 ```
 
-> `DATABASE_URL` и `REDIS_URL` в `.env` можно не менять: для контейнера `api` они переопределяются в `docker-compose.yml` (хосты `postgres` и `redis`).
-
-Запуск всего стека (Postgres + Redis + API + туннель):
+Compose подставляет DATABASE_URL и REDIS_URL для контейнера API. При прямом запуске Node.js с хоста синхронизируйте пароль в DATABASE_URL вручную. Для базы предыдущей версии без миграций сначала смотрите раздел 6 README.
 
 ```bash
 docker compose --profile prod up -d --build
+docker compose --profile prod ps
+docker compose --profile prod logs --tail=80 api cloudflared
+curl https://api.example.com/health
 ```
 
-При старте контейнер `api` сам выполнит `prisma db push`, загрузит 20 карт и 15 боссов (seed идемпотентный) и зарегистрирует вебхук в Telegram с секретным токеном.
+При первом запуске API применяет миграции и заполняет справочники. Проверьте status=ok, env=production, devMockAuth=false. Обычный GET /api/profile без Telegram должен вернуть 401. Для polling выставьте BOT_MODE=polling и перезапустите api. Одновременно запускайте один процесс polling.
 
-Проверка:
+## Вариант без домена для теста
 
-```bash
-curl https://api.ваш-домен.com/api/health
-# {"status":"ok","service":"cyber-syndicate-api","env":"production","devMockAuth":false,...}
-
-docker compose logs -f api        # должно быть: [Bot] Webhook configured: https://api.../api/telegram/webhook
-```
-
----
-
-## Шаг 3. Задеплоить фронтенд на Cloudflare Pages
-
-1. **Dashboard → Workers & Pages → Create → Pages → Connect to Git** → выберите репозиторий `kazumaiq/tgmoney-`.
-2. Настройки сборки:
-
-   | Поле | Значение |
-   |---|---|
-   | Framework preset | `Vite` (или None) |
-   | **Root directory** | `client` |
-   | **Build command** | `npm install && npm run build` |
-   | **Build output directory** | `dist` |
-
-3. **Environment variables (Production):**
-
-   | Переменная | Значение |
-   |---|---|
-   | `NODE_VERSION` | `20` |
-   | `VITE_API_URL` | `https://api.ваш-домен.com` |
-   | `VITE_DEV_MOCK_AUTH` | `false` |
-   | `VITE_BOT_USERNAME` | `ИмяВашегоБота` |
-   | `VITE_APP_NAME` | `play` |
-   | `VITE_ADSGRAM_BLOCK_ID` | ID блока из кабинета AdsGram (например `1234` или `int-1234`) |
-
-4. **Save and Deploy.** Сайт появится на `https://<проект>.pages.dev`.
-5. Свой поддомен: **проект → Custom domains → Set up a custom domain** → `app.ваш-домен.com`.
-
-После этого каждый `git push` в `main` будет пересобирать фронтенд автоматически.
-
-> Если вы сменили `VITE_*` переменные — сделайте **Retry deployment**: Vite встраивает их в бандл на этапе сборки.
-
----
-
-## Шаг 4. Привязать Mini App в @BotFather
-
-1. `/mybots` → бот → **Bot Settings → Configure Mini App → Edit Mini App URL** → `https://app.ваш-домен.com`.
-2. Если Mini App ещё не создан: `/newapp` → выберите бота → URL `https://app.ваш-домен.com` → short name = значение `APP_NAME` (например `play`).
-   Тогда заработают диплинки рейдов: `https://t.me/<BOT_USERNAME>/play?startapp=raid_XXXXXXXX`.
-3. **Bot Settings → Menu Button** → URL `https://app.ваш-домен.com`, текст `⚡ Играть`.
-4. **Bot Settings → Inline Mode → Turn on** — для карточек вызова через `@бот` в любом чате.
-5. Telegram Stars дополнительно настраивать не нужно (`currency: XTR`, `provider_token: ""`).
-
----
-
-## Шаг 5. AdsGram
-
-1. Зарегистрируйтесь на [partner.adsgram.ai](https://partner.adsgram.ai), добавьте платформу и укажите URL Mini App `https://app.ваш-домен.com`.
-2. Создайте блок **Rewarded video** и скопируйте `blockId` в переменную `VITE_ADSGRAM_BLOCK_ID` на Pages → Retry deployment.
-3. Награду (+30 энергии, максимум 5 раз в сутки) начисляет сервер через `POST /api/ads/reward`.
-
----
-
-## Шаг 6. Проверка в Telegram
-
-1. Откройте бота → `/start` → кнопка **⚡ ВОЙТИ В CYBER SYNDICATE**.
-2. Начните рейд → «Пригласить в чат» → откройте ссылку со второго аккаунта: должен появиться «Удар союзника», а первому аккаунту — прийти сообщение от бота.
-3. Магазин → любой товар → откроется оплата Telegram Stars.
-4. Победите босса → «Поделиться в Stories»: картинка загрузится на `api.ваш-домен.com/api/stories/<id>.png` и откроется редактор Stories.
-
----
-
-## Обслуживание
+Установите [cloudflared](https://developers.cloudflare.com/tunnel/downloads/). Задайте BOT_MODE=polling. В .env оставьте PUBLIC_API_URL и CLOUDFLARE_TUNNEL_TOKEN пустыми. Запустите только API с зависимостями, а затем временный туннель на хосте.
 
 ```bash
-# Обновить бэкенд после git push
-git pull && docker compose --profile prod up -d --build api
-
-# Логи
-docker compose logs -f api cloudflared
-
-# Бэкап базы
-docker compose exec -T postgres pg_dump -U cyber cyber_syndicate > backup_$(date +%F).sql
-
-# Восстановление
-docker compose exec -T postgres psql -U cyber cyber_syndicate < backup.sql
-```
-
-Еженедельный сброс рейтинга кланов (cron на хосте, понедельник 00:00):
-
-```bash
-0 0 * * 1 cd /path/to/cyber-syndicate && docker compose exec -T postgres psql -U cyber cyber_syndicate -c 'UPDATE "Clan" SET "totalWeeklyDamage" = 0;' && docker compose exec -T redis redis-cli DEL leaderboard:clans leaderboard:clans:top10
-```
-
-### Безопасность (рекомендуется)
-
-- Порты Postgres, Redis и API в `docker-compose.yml` привязаны к `127.0.0.1` — снаружи доступен только туннель.
-- В Cloudflare → **Security → WAF → Rate limiting rules** (на Free доступно 1 правило): например, лимит 60 запросов за 10 секунд на `api.ваш-домен.com/api/*`.
-- `DEV_MOCK_AUTH` в production игнорируется (работает только при `NODE_ENV=development`), но всё равно держите его `false`.
-
-### Частые проблемы
-
-| Симптом | Причина / решение |
-|---|---|
-| В Mini App «Authorization required» | Открыли сайт в обычном браузере, а не в Telegram. В production так и должно быть. |
-| «Invalid or expired Telegram initData» | `BOT_TOKEN` на сервере не совпадает с ботом, через которого открыт Mini App. |
-| `Failed to fetch` во фронтенде | На Pages неверный `VITE_API_URL` или туннель не запущен (`docker compose logs cloudflared`). |
-| Бот не отвечает на `/start` | Проверьте `docker compose logs api` и `https://api.telegram.org/bot<TOKEN>/getWebhookInfo`. |
-| Stories не открываются | Не задан `PUBLIC_API_URL`, или старая версия Telegram (shareToStory доступен с Bot API 7.8). |
-
----
-
-## Приложение А. Быстрый тест без домена
-
-Без своего домена можно проверить всё через временный туннель:
-
-```bash
-# в .env: BOT_MODE=polling (вебхук на меняющийся адрес не нужен), остальное как в шаге 2
-docker compose up -d postgres redis
 docker compose --profile prod up -d --build api
-docker run --rm --network host cloudflare/cloudflared:latest tunnel --url http://localhost:3001
-# в выводе появится https://xxxx-xxxx.trycloudflare.com
+cloudflared tunnel --url http://127.0.0.1:3001
 ```
 
-Укажите этот адрес в `PUBLIC_API_URL` (`.env`, затем `docker compose --profile prod up -d api`) и в `VITE_API_URL` на Pages (Retry deployment). Фронтенд — на `https://<проект>.pages.dev`, этот же URL пропишите в BotFather. После перезапуска `cloudflared` адрес изменится, поэтому для постоянной работы нужен именованный туннель с доменом.
+Оставьте терминал открытым. Скопируйте выданный адрес https://...trycloudflare.com в PUBLIC_API_URL локального .env и VITE_API_URL на Pages. В другом терминале выполните docker compose --profile prod up -d api и повторите деплой Pages. Проверьте /health. После перезапуска временного туннеля обновите оба URL и адрес AdsGram. Этот вариант предназначен для тестов.
 
-## Приложение Б. Полностью облачный вариант без своей машины
+## 4. Подключите игру и монетизацию
 
-Если держать машину включённой 24/7 неудобно, можно заменить отдельные части на бесплатные managed-сервисы. Код менять не нужно, достаточно переменных окружения:
+1. В BotFather отправьте /newapp, выберите бота, заполните описание и укажите HTTPS-адрес Pages. Short name должен совпадать с APP_NAME и VITE_APP_NAME. Для существующего приложения используйте /myapps. Через /setmenubutton назначьте тот же URL.
+2. Откройте https://t.me/USERNAME/play в Telegram. Проверьте /start, запуск рейда и переход друга по приглашению. Новый союзник и создатель получают по 500 CR и 20 энергии. Бесплатный удар должен сработать один раз.
+3. Для Stories укажите доступный извне PUBLIC_API_URL. Проверьте, что GET /media/stories/UUID.png доступен Telegram без авторизации после создания изображения. Ссылка живёт до 24 часов. Авторизованный клиент отправляет изображение на POST /api/stories.
+4. В [AdsGram](https://partner.adsgram.ai/) создайте блок Rewarded, добавьте его ID на Pages и настройте Reward URL вида `https://api.example.com/adsgram/reward?key=SECRET&userid=[userId]`. Подставьте ADSGRAM_SECRET вместо SECRET, оставьте [userId] буквально. Не публикуйте URL с секретом и исключите его из логов прокси. Без подтверждения сервера награда в production не выдаётся. Лимит составляет пять просмотров в сутки.
+5. Stars используют XTR и пустой provider_token. Проверьте на тестовом боте открытие инвойса, отмену, выдачу товара и получение сообщения от бота. Не используйте DEV_MOCK_AUTH для публичных тестов. В боевой среде подтверждение покупки списывает настоящие Stars.
 
-- PostgreSQL → **Neon** или **Supabase** (free): `DATABASE_URL=postgresql://...?sslmode=require`
-- Redis → **Upstash** (free): `REDIS_URL=rediss://default:<pass>@<host>:6379`
-- Node-процесс API → бесплатная VM (Oracle Cloud Always Free / Google Cloud e2-micro) с тем же `docker compose --profile prod up -d --build api cloudflared`.
+## Обновление
 
-Cloudflare (Pages + Tunnel) при этом остаётся без изменений.
+После git pull выполните docker compose --profile prod up -d --build. При временном туннеле добавьте api в конец команды. Pages при подключённом Git автоматически пересобирает main. Перед миграциями сохраняйте резервную копию БД. Команда docker compose down -v удаляет данные.
+
+Если клиент показывает ошибку подключения, сопоставьте VITE_API_URL с адресом туннеля, WEBAPP_URL с текущим origin Pages и проверьте /health. При 401 заново откройте Mini App в Telegram. Подпись действительна 24 часа. Если бот не отвечает, проверьте BOT_MODE, токен, WEBHOOK_SECRET, URL и логи api.
+
+[Cloudflare Pages](https://developers.cloudflare.com/pages/configuration/build-configuration/) · [Tunnel](https://developers.cloudflare.com/tunnel/get-started/) · [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) · [Telegram Mini Apps](https://core.telegram.org/bots/webapps) · [Stars](https://core.telegram.org/bots/payments-stars)

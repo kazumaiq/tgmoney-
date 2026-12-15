@@ -50,7 +50,7 @@ const uj = await up.json();
 console.log('upload', up.status, uj.url);
 
 const id = uj.id;
-const img = await fetch(`${API}/api/stories/${id}.png`);
+const img = await fetch(`${API}/media/stories/${id}.png`);
 const bytes = Buffer.from(await img.arrayBuffer());
 console.log('serve', img.status, img.headers.get('content-type'), bytes.equals(png) ? 'bytes match' : 'MISMATCH');
 

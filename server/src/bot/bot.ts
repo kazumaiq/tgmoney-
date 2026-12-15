@@ -30,7 +30,7 @@ export function getBot(): Bot | null {
       {
         parse_mode: 'Markdown',
         reply_markup: keyboard,
-      }
+      },
     );
   });
 
@@ -43,7 +43,13 @@ export function getBot(): Bot | null {
         include: { user: true },
       });
 
-      if (!tx || tx.status !== 'PENDING') {
+      if (
+        !tx ||
+        tx.status !== 'PENDING' ||
+        tx.user.telegramId !== BigInt(ctx.from.id) ||
+        ctx.preCheckoutQuery.currency !== 'XTR' ||
+        tx.starsAmount !== ctx.preCheckoutQuery.total_amount
+      ) {
         await ctx.answerPreCheckoutQuery(false, {
           error_message: 'Платёж устарел или уже обработан. Попробуйте снова.',
         });
@@ -57,6 +63,35 @@ export function getBot(): Bot | null {
         return;
       }
 
+      const reserved = await prisma.$transaction(async (db) => {
+        await db.$queryRaw`SELECT id FROM "User" WHERE id=${tx.userId} FOR UPDATE`;
+        if (
+          tx.itemSlug === 'starter_pack' &&
+          (await db.transaction.findFirst({
+            where: {
+              userId: tx.userId,
+              itemSlug: tx.itemSlug,
+              OR: [
+                { status: 'PAID' },
+                { status: 'PENDING', checkoutAt: { gt: new Date(Date.now() - 600000) } },
+              ],
+            },
+          }))
+        )
+          return false;
+        return (
+          (
+            await db.transaction.updateMany({
+              where: { id: tx.id, status: 'PENDING', checkoutAt: null },
+              data: { checkoutAt: new Date() },
+            })
+          ).count === 1
+        );
+      });
+      if (!reserved)
+        return ctx.answerPreCheckoutQuery(false, {
+          error_message: 'Проверь предыдущий платёж или создай новый счёт позже.',
+        });
       await ctx.answerPreCheckoutQuery(true);
     } catch (err) {
       console.error('[Bot] pre_checkout_query error:', err);
@@ -74,7 +109,10 @@ export function getBot(): Bot | null {
     try {
       const result = await fulfillStarsTransaction(
         payment.invoice_payload,
-        payment.telegram_payment_charge_id
+        payment.telegram_payment_charge_id,
+        BigInt(ctx.from.id),
+        payment.currency,
+        payment.total_amount,
       );
 
       if (!result.alreadyPaid) {
@@ -84,11 +122,12 @@ export function getBot(): Bot | null {
         }
         await ctx.reply(
           `⭐ *Оплата успешно прошла!*\nТовар начислен на твой аккаунт в CYBER SYNDICATE.${extra}`,
-          { parse_mode: 'Markdown' }
+          { parse_mode: 'Markdown' },
         );
       }
     } catch (err) {
       console.error('[Bot] successful_payment error:', err);
+      if (config.botMode === 'webhook') throw err;
     }
   });
 
@@ -117,7 +156,7 @@ export function getBot(): Bot | null {
         const link = buildRaidInviteLink(activeRaid.inviteCode);
         const hpPercent = Math.max(
           1,
-          Math.round((Number(activeRaid.currentHp) / Number(activeRaid.maxHp)) * 100)
+          Math.round((Number(activeRaid.currentHp) / Number(activeRaid.maxHp)) * 100),
         );
         const kb = new InlineKeyboard().url('⚡ ВОРВАТЬСЯ В РЕЙД (-20% HP)', link);
 
@@ -128,14 +167,14 @@ export function getBot(): Bot | null {
             {
               description: 'Друг получит 1 бесплатный удар на 20% от макс. HP босса!',
               reply_markup: kb,
-            }
+            },
           ).text(
             `🚨 *ТРЕВОГА СИНДИКАТА!*\n\n` +
               `Босс: *${activeRaid.boss.name}* (${activeRaid.boss.title})\n` +
               `Осталось HP: *${Number(activeRaid.currentHp).toLocaleString('ru-RU')} / ${Number(activeRaid.maxHp).toLocaleString('ru-RU')}* (${hpPercent}%)\n\n` +
               `⚡ Нажми кнопку ниже, чтобы ворваться и снести боссу *20% HP бесплатно*!`,
-            { parse_mode: 'Markdown' }
-          )
+            { parse_mode: 'Markdown' },
+          ),
         );
       }
 
@@ -143,18 +182,14 @@ export function getBot(): Bot | null {
       const generalKb = new InlineKeyboard().url('⚡ ИГРАТЬ В CYBER SYNDICATE', generalLink);
 
       results.push(
-        InlineQueryResultBuilder.article(
-          'cyber_invite_duel',
-          '⚡ Вызвать в CYBER SYNDICATE',
-          {
-            description: 'Отправить карточку приглашения в кооперативную киберпанк-RPG',
-            reply_markup: generalKb,
-          }
-        ).text(
+        InlineQueryResultBuilder.article('cyber_invite_duel', '⚡ Вызвать в CYBER SYNDICATE', {
+          description: 'Отправить карточку приглашения в кооперативную киберпанк-RPG',
+          reply_markup: generalKb,
+        }).text(
           `🌆 *CYBER SYNDICATE — Вызов принят!*\n\n` +
             `Собирай кибер-карты, вступай в мой Синдикат и круши корпоративных боссов вместе!`,
-          { parse_mode: 'Markdown' }
-        )
+          { parse_mode: 'Markdown' },
+        ),
       );
 
       await ctx.answerInlineQuery(results, { cache_time: 10, is_personal: true });
@@ -207,7 +242,7 @@ export async function startBot(): Promise<void> {
 export async function sendRaidAllyNotification(
   creatorTelegramId: bigint,
   allyUsername: string | null,
-  allyFirstName: string
+  allyFirstName: string,
 ): Promise<void> {
   const bot = getBot();
   if (!bot) return;
@@ -216,7 +251,7 @@ export async function sendRaidAllyNotification(
   try {
     await bot.api.sendMessage(
       creatorTelegramId.toString(),
-      `⚡ ${displayHandle} ворвался в твой рейд и снес боссу 20% HP!`
+      `⚡ ${displayHandle} ворвался в твой рейд и снес боссу 20% HP!`,
     );
   } catch (err) {
     // Gracefully ignore if user blocked the bot or never started chat

@@ -30,7 +30,13 @@ export function verifyTelegramInitData(initData: string, botToken: string): Tele
   const authDateRaw = params.get('auth_date');
   const userRaw = params.get('user');
 
-  if (!hash || !authDateRaw || !userRaw) {
+  if (
+    !hash ||
+    !/^[0-9a-f]{64}$/.test(hash) ||
+    new Set(params.keys()).size !== params.size ||
+    !authDateRaw ||
+    !userRaw
+  ) {
     return null;
   }
 
@@ -67,7 +73,10 @@ export function verifyTelegramInitData(initData: string, botToken: string): Tele
   }
 }
 
-async function ensureStarterCard(userId: number): Promise<void> {
+async function ensureStarterCard(
+  userId: number,
+  prisma: import('@prisma/client').Prisma.TransactionClient,
+): Promise<void> {
   const starterCard = await prisma.card.findUnique({ where: { slug: 'wpn_pulse_pistol' } });
   if (!starterCard) return;
 
@@ -116,43 +125,70 @@ export async function authenticateRequest(request: FastifyRequest, reply: Fastif
   }
 
   const telegramId = BigInt(tgUser.id);
-  let user = await prisma.user.findUnique({ where: { telegramId } });
-  let isNewUser = false;
+  const identity = tgUser;
+  await resetWeek();
+  const data = await prisma.$transaction(async (db) => {
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(${-telegramId}::bigint)`;
+    await db.$queryRaw`SELECT id FROM "User" WHERE "telegramId"=${telegramId} FOR UPDATE`;
+    const tgUser = identity;
+    let user = await db.user.findUnique({ where: { telegramId } });
+    let isNewUser = false;
 
-  if (!user) {
-    isNewUser = true;
-    user = await prisma.user.create({
-      data: {
-        telegramId,
-        username: tgUser.username ?? null,
-        firstName: tgUser.first_name || 'Runner',
-        photoUrl: tgUser.photo_url ?? null,
-        lastAdResetDate: new Date().toISOString().slice(0, 10),
-      },
-    });
-    await ensureStarterCard(user.id);
-  } else {
-    // Keep profile metadata fresh
-    const needsProfileUpdate =
-      (tgUser.username ?? null) !== user.username ||
-      (tgUser.first_name && tgUser.first_name !== user.firstName) ||
-      (tgUser.photo_url ?? null) !== user.photoUrl;
-
-    if (needsProfileUpdate) {
-      user = await prisma.user.update({
-        where: { id: user.id },
+    if (!user) {
+      isNewUser = true;
+      user = await db.user.create({
         data: {
-          username: tgUser.username ?? user.username,
-          firstName: tgUser.first_name || user.firstName,
-          photoUrl: tgUser.photo_url ?? user.photoUrl,
+          telegramId,
+          username: tgUser.username ?? null,
+          firstName: tgUser.first_name || 'Runner',
+          photoUrl: tgUser.photo_url ?? null,
+          lastAdResetDate: new Date().toISOString().slice(0, 10),
         },
       });
-    }
-  }
+      await ensureStarterCard(user.id, db);
+    } else {
+      // Keep profile metadata fresh
+      const needsProfileUpdate =
+        (tgUser.username ?? null) !== user.username ||
+        (tgUser.first_name && tgUser.first_name !== user.firstName) ||
+        (tgUser.photo_url ?? null) !== user.photoUrl;
 
-  // Lazy energy regeneration on every authenticated request
-  user = await syncUserEnergy(user);
+      if (needsProfileUpdate) {
+        user = await db.user.update({
+          where: { id: user.id },
+          data: {
+            username: tgUser.username ?? user.username,
+            firstName: tgUser.first_name || user.firstName,
+            photoUrl: tgUser.photo_url ?? user.photoUrl,
+          },
+        });
+      }
+    }
+
+    // Lazy energy regeneration on every authenticated request
+    return { user: await syncUserEnergy(user, new Date(), db), isNewUser };
+  });
+  const { user, isNewUser } = data;
 
   request.currentUser = user;
   request.isNewUser = isNewUser;
+}
+
+let week = '';
+async function resetWeek() {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  const monday = date.toISOString().slice(0, 10);
+  if (monday === week) return;
+  await prisma.$transaction(async (db) => {
+    await db.$executeRaw`SELECT pg_advisory_xact_lock(72502)`;
+    if ((await db.season.createMany({ data: [{ monday }], skipDuplicates: true })).count) {
+      await db.user.updateMany({ data: { weeklyDamage: 0n } });
+      await db.clan.updateMany({ data: { totalWeeklyDamage: 0n } });
+      const { redis } = await import('../lib/redis.js');
+      if (redis.status === 'ready')
+        await redis.del('leaderboard:clans', 'leaderboard:clans:top10').catch(() => {});
+    }
+  });
+  week = monday;
 }

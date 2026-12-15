@@ -1,3 +1,4 @@
+import { Portrait } from './Portrait';
 import React, { useEffect, useState } from 'react';
 import { Crown, LogOut, PlusCircle, Search, Shield, Trophy, Users } from 'lucide-react';
 import type { ClanDTO, UserProfile } from '../types/game';
@@ -10,11 +11,7 @@ interface SyndicateScreenProps {
   onNotify: (msg: string) => void;
 }
 
-export const SyndicateScreen: React.FC<SyndicateScreenProps> = ({
-  user,
-  onUserUpdate,
-  onNotify,
-}) => {
+export const SyndicateScreen: React.FC<SyndicateScreenProps> = ({ user, onUserUpdate, onNotify }) => {
   const [myClan, setMyClan] = useState<ClanDTO | null>(null);
   const [leaderboard, setLeaderboard] = useState<ClanDTO[]>([]);
   const [searchResults, setSearchResults] = useState<ClanDTO[]>([]);
@@ -120,6 +117,11 @@ export const SyndicateScreen: React.FC<SyndicateScreenProps> = ({
 
   return (
     <div className="space-y-3 pb-4">
+      <div className="pack">
+        <Portrait order={16} />
+        <h1>Синдикат</h1>
+        <p>Собери отряд из 20 игроков</p>
+      </div>
       {myClan ? (
         /* My Clan Dashboard */
         <div className="rounded-2xl glass-panel p-4 border border-[#9D4EDD]/50 shadow-neon-purple space-y-3">
@@ -217,7 +219,9 @@ export const SyndicateScreen: React.FC<SyndicateScreenProps> = ({
                 value={clanTag}
                 onChange={(e) => setClanTag(e.target.value.toUpperCase().slice(0, 4))}
                 placeholder="ТЕГ (4)"
+                minLength={4}
                 maxLength={4}
+                pattern="[A-Z0-9]{4}"
                 required
                 className="px-3 py-2 rounded-xl bg-[#090A0F]/80 border border-white/15 text-xs font-mono uppercase text-white placeholder:text-slate-500 focus:outline-none focus:border-[#00F0FF]"
               />
@@ -301,9 +305,7 @@ export const SyndicateScreen: React.FC<SyndicateScreenProps> = ({
               <div
                 key={c.id}
                 className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
-                  idx === 0
-                    ? 'bg-[#FFB703]/10 border-[#FFB703]/45'
-                    : 'bg-white/[0.03] border-white/5'
+                  idx === 0 ? 'bg-[#FFB703]/10 border-[#FFB703]/45' : 'bg-white/[0.03] border-white/5'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">

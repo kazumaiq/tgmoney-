@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config();
 
-const nodeEnv = process.env.NODE_ENV === 'production' ? 'production' : 'development';
+const nodeEnv = process.env.NODE_ENV === 'development' ? 'development' : 'production';
 const devMockAuth = nodeEnv === 'development' && process.env.DEV_MOCK_AUTH === 'true';
 
 export const config = {

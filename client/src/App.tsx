@@ -83,34 +83,60 @@ export default function App() {
     }
   }, []);
 
+  const initialized = React.useRef(false);
   useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
     initTelegramApp();
 
     const bootstrap = async () => {
-      await loadAllData();
-
       // Handle Telegram deep link ?startapp=raid_<inviteCode>
       const startParam = getStartParam();
       if (startParam && startParam.startsWith('raid_')) {
         try {
           const joined = await api.joinRaid(startParam);
+          await loadAllData();
           setRaid(joined.raid);
           setUser(joined.user);
           setActiveTab('raid');
           notify(
             joined.referralBonusGranted
               ? 'Ты в рейде друга! +500 CR, +20 ⚡ и удар на 20% HP!'
-              : 'Ты ворвался в рейд друга! Жми «Удар союзника»!'
+              : 'Ты ворвался в рейд друга! Жми «Удар союзника»!',
           );
+          return;
         } catch (err) {
           notify((err as Error).message);
         }
       }
+      await loadAllData();
     };
 
     void bootstrap();
   }, [loadAllData, notify]);
 
+  useEffect(() => {
+    if (!user) return;
+    let stale = false;
+    const timer = setTimeout(
+      () =>
+        api
+          .getProfile()
+          .then((p) => {
+            if (!stale) {
+              setUser(p.user);
+              setStats(p.stats);
+              setAccruedPassive(p.accruedPassiveCredits);
+            }
+          })
+          .catch(() => {}),
+      Math.min(60, stats?.nextEnergyInSec || 60) * 1000 + 300,
+    );
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [user, stats]);
   const handleClaimPassive = async () => {
     try {
       const res = await api.claimPassive();
@@ -128,9 +154,7 @@ export default function App() {
       <div className="h-[100dvh] w-full cyber-bg-grid flex flex-col items-center justify-center p-6 text-center">
         <div className="w-14 h-14 rounded-2xl border-2 border-[#00F0FF] border-t-transparent animate-spin mb-4" />
         <div className="text-lg font-black tracking-widest text-white">CYBER SYNDICATE</div>
-        <div className="text-xs font-mono text-[#00F0FF] mt-1">
-          ИНИЦИАЛИЗАЦИЯ НЕЙРОСЕТИ...
-        </div>
+        <div className="text-xs font-mono text-[#00F0FF] mt-1">ИНИЦИАЛИЗАЦИЯ НЕЙРОСЕТИ...</div>
       </div>
     );
   }
@@ -172,7 +196,7 @@ export default function App() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="fixed top-24 left-1/2 -translate-x-1/2 z-40 max-w-xs w-[90%] px-3.5 py-2.5 rounded-xl bg-[#111420]/95 border border-[#00F0FF]/50 shadow-neon-cyan text-center text-xs font-bold text-white"
+            className="absolute top-16 left-0 right-0 mx-auto z-40 max-w-xs w-[90%] px-3.5 py-2.5 rounded-xl bg-[#111420]/95 border border-[#00F0FF]/50 shadow-neon-cyan text-center text-xs font-bold text-white"
           >
             {toast}
           </motion.div>
@@ -180,7 +204,7 @@ export default function App() {
       </AnimatePresence>
 
       {/* Scrollable Active Screen Container */}
-      <main className="flex-1 overflow-y-auto px-3 pt-3 cyber-scroll">
+      <main key={activeTab} className="flex-1 overflow-y-auto px-4 pt-3 cyber-scroll">
         {activeTab === 'raid' && (
           <RaidScreen
             user={user}
@@ -217,15 +241,12 @@ export default function App() {
         )}
 
         {activeTab === 'syndicate' && (
-          <SyndicateScreen
-            user={user}
-            onUserUpdate={setUser}
-            onNotify={notify}
-          />
+          <SyndicateScreen user={user} onUserUpdate={setUser} onNotify={notify} />
         )}
 
         {activeTab === 'shop' && (
           <ShopScreen
+            onArsenal={() => setActiveTab('arsenal')}
             user={user}
             onUserUpdate={setUser}
             onRefreshAll={loadAllData}
@@ -249,7 +270,7 @@ export default function App() {
                 }}
                 className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
                   active
-                    ? 'bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/35'
+                    ? 'activeTab text-[#00F0FF] border border-transparent'
                     : 'text-slate-400 hover:text-slate-200 border border-transparent'
                 }`}
               >

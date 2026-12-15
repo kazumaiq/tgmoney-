@@ -80,7 +80,7 @@ export const ArsenalScreen: React.FC<ArsenalScreenProps> = ({
       hapticImpact('medium');
       onDataChange(res.owned, res.stats, res.user);
       onNotify(
-        `Улучшено! ${res.upgradedCard.card.name} -> LVL ${res.upgradedCard.level} (${res.upgradedCard.currentDps} DPS)`
+        `Улучшено! ${res.upgradedCard.card.name} -> LVL ${res.upgradedCard.level} (${res.upgradedCard.currentDps} DPS)`,
       );
     } catch (err) {
       hapticNotification('error');
@@ -92,6 +92,7 @@ export const ArsenalScreen: React.FC<ArsenalScreenProps> = ({
 
   return (
     <div className="space-y-3 pb-4">
+      <h1 className="sectionTitle">Арсенал</h1>
       {/* Combat Stats Banner */}
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-xl glass-panel p-2.5 text-center border-[#00F0FF]/25">
@@ -138,9 +139,7 @@ export const ArsenalScreen: React.FC<ArsenalScreenProps> = ({
                     : 'border-dashed border-white/15 bg-white/[0.02]'
                 }`}
               >
-                <span className="text-[9px] font-mono uppercase text-slate-400">
-                  {SLOT_LABEL[slot]}
-                </span>
+                <span className="text-[9px] font-mono uppercase text-slate-400">{SLOT_LABEL[slot]}</span>
                 {eq ? (
                   <>
                     <CardSvgArt
@@ -148,9 +147,7 @@ export const ArsenalScreen: React.FC<ArsenalScreenProps> = ({
                       rarity={eq.card.rarity}
                       className="w-10 h-10 my-1"
                     />
-                    <span className="text-[10px] font-mono font-bold text-white">
-                      LVL {eq.level}
-                    </span>
+                    <span className="text-[10px] font-mono font-bold text-white">LVL {eq.level}</span>
                     <span className="text-[9px] font-mono text-[#00F0FF]">{eq.currentDps} DPS</span>
                   </>
                 ) : (
@@ -184,8 +181,7 @@ export const ArsenalScreen: React.FC<ArsenalScreenProps> = ({
         {filteredCatalog.map((card) => {
           const uc = ownedByCardId.get(card.id);
           const style = RARITY_STYLE[card.rarity];
-          const canUpgrade =
-            uc && uc.copies >= uc.requiredCopies && user.credits >= uc.upgradeCost;
+          const canUpgrade = uc && uc.copies >= uc.requiredCopies && user.credits >= uc.upgradeCost;
           const copiesPct = uc
             ? Math.min(100, Math.round((uc.copies / Math.max(1, uc.requiredCopies)) * 100))
             : 0;
@@ -199,13 +195,13 @@ export const ArsenalScreen: React.FC<ArsenalScreenProps> = ({
             >
               <div>
                 <div className="flex items-center justify-between gap-1 mb-1">
-                  <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${style.bg} ${style.text}`}>
+                  <span
+                    className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${style.bg} ${style.text}`}
+                  >
                     {style.label}
                   </span>
                   {uc ? (
-                    <span className="text-[10px] font-mono font-bold text-white">
-                      LVL {uc.level}
-                    </span>
+                    <span className="text-[10px] font-mono font-bold text-white">LVL {uc.level}</span>
                   ) : (
                     <Lock className="w-3.5 h-3.5 text-slate-500" />
                   )}

@@ -2,12 +2,12 @@ import type { PlayerStats, TrophyPayload, UserProfile } from '../types/game';
 
 /**
  * Generates a 1080x1920 cyberpunk trophy poster on an offscreen <canvas>
- * ready for WebApp.shareToStory(dataUrl, { text }).
+ * uploaded before calling WebApp.shareToStory with the public media URL.
  */
 export function generateStoryCardDataUrl(
   trophy: TrophyPayload,
   user: UserProfile,
-  stats: PlayerStats
+  stats: PlayerStats,
 ): string {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
@@ -71,7 +71,7 @@ export function generateStoryCardDataUrl(
   ctx.fillText(
     trophy.kind === 'LEGENDARY_CARD' ? 'ЛЕГЕНДАРНЫЙ ДРОП СИНДИКАТА' : 'БОСС УНИЧТОЖЕН',
     540,
-    215
+    215,
   );
 
   // Central hexagonal emblem
@@ -110,11 +110,11 @@ export function generateStoryCardDataUrl(
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '900 66px Inter, system-ui, sans-serif';
-  ctx.fillText(trophy.title.toUpperCase().slice(0, 26), 540, 1030);
+  ctx.fillText(trophy.title.toUpperCase().slice(0, 26), 540, 1030, 940);
 
   ctx.fillStyle = primaryAccent;
   ctx.font = '600 34px Inter, system-ui, sans-serif';
-  ctx.fillText(trophy.subtitle.slice(0, 44), 540, 1095);
+  ctx.fillText(trophy.subtitle.slice(0, 44), 540, 1095, 945);
 
   // Player & Stats glass card
   ctx.fillStyle = 'rgba(17, 20, 32, 0.85)';
@@ -151,7 +151,7 @@ export function generateStoryCardDataUrl(
     ctx.fillText(
       `НАГРАДА: +${trophy.rewardCredits.toLocaleString('ru-RU')} CR  •  +${trophy.rewardXp ?? 0} XP`,
       540,
-      1520
+      1520,
     );
   }
 

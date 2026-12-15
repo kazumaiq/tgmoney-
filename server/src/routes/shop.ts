@@ -1,14 +1,11 @@
+import { action } from '../lib/action.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { prisma } from '../lib/prisma.js';
 import { authenticateRequest } from '../middleware/auth.js';
 import { getBot } from '../bot/bot.js';
-import {
-  SHOP_CATALOG,
-  createTransactionPayload,
-  fulfillStarsTransaction,
-} from '../services/shop.js';
+import { SHOP_CATALOG, createTransactionPayload, fulfillStarsTransaction } from '../services/shop.js';
 import { serializeCard, serializeUser } from '../lib/serialize.js';
 
 const DAILY_ADS_LIMIT = 5;
@@ -37,7 +34,7 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const item = SHOP_CATALOG[parsed.data.itemSlug];
-    if (!item) {
+    if (!Object.hasOwn(SHOP_CATALOG, parsed.data.itemSlug) || !item) {
       return reply.code(404).send({ error: 'Товар не найден' });
     }
 
@@ -79,7 +76,7 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
         payload,
         '', // provider_token MUST be empty string for Telegram Stars (XTR)
         'XTR',
-        [{ label: item.title, amount: item.starsAmount }]
+        [{ label: item.title, amount: item.starsAmount }],
       );
 
       return {
@@ -110,7 +107,12 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const fakeChargeId = `dev_xtr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const result = await fulfillStarsTransaction(parsed.data.payload, fakeChargeId);
+    const result = await fulfillStarsTransaction(
+      parsed.data.payload,
+      fakeChargeId,
+      request.currentUser.telegramId,
+      'XTR',
+    );
     const updatedUser = await prisma.user.findUniqueOrThrow({
       where: { id: request.currentUser.id },
     });
@@ -130,31 +132,61 @@ export async function shopRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.post('/api/ads/reward', { preHandler: authenticateRequest }, async (request, reply) => {
-    const user = request.currentUser;
-    const today = new Date().toISOString().slice(0, 10);
-    const watchedToday = user.lastAdResetDate === today ? user.adsWatchedToday : 0;
-
-    if (watchedToday >= DAILY_ADS_LIMIT) {
-      return reply.code(429).send({
-        error: `Лимит рекламы на сегодня исчерпан (${DAILY_ADS_LIMIT}/${DAILY_ADS_LIMIT})`,
-      });
-    }
-
-    const updated = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        energy: { increment: AD_REWARD_ENERGY },
-        adsWatchedToday: watchedToday + 1,
-        lastAdResetDate: today,
-      },
-    });
-
-    return {
-      rewardEnergy: AD_REWARD_ENERGY,
-      adsWatchedToday: updated.adsWatchedToday,
-      adsRemaining: Math.max(0, DAILY_ADS_LIMIT - updated.adsWatchedToday),
-      user: serializeUser(updated),
-    };
+  app.get('/api/shop/orders/:id', { preHandler: authenticateRequest }, async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    if (!Number.isSafeInteger(id)) return reply.code(400).send({ error: 'Некорректный заказ' });
+    const order = await prisma.transaction.findFirst({ where: { id, userId: req.currentUser.id } });
+    if (!order) return reply.code(404).send({ error: 'Заказ не найден' });
+    const card = order.droppedCardId
+      ? await prisma.card.findUnique({ where: { id: order.droppedCardId } })
+      : null;
+    return { status: order.status, card: card ? serializeCard(card) : null };
   });
+  app.get('/adsgram/reward', { logLevel: 'silent' }, async (req, reply) => {
+    const secret = process.env.ADSGRAM_SECRET;
+    const args = z
+      .object({ key: z.string(), userid: z.string().regex(/^\d{1,16}$/) })
+      .safeParse(req.query);
+    if (!secret || secret.length < 32 || !args.success || args.data.key !== secret)
+      return reply.code(403).send();
+    await prisma.user.updateMany({
+      where: { telegramId: BigInt(args.data.userid), adReceipts: { lt: 5 } },
+      data: { adReceipts: { increment: 1 } },
+    });
+    return { ok: true };
+  });
+
+  app.post(
+    '/api/ads/reward',
+    { preHandler: authenticateRequest },
+    action(async (request, reply, prisma, user, after) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const watchedToday = user.lastAdResetDate === today ? user.adsWatchedToday : 0;
+
+      if (watchedToday >= DAILY_ADS_LIMIT) {
+        return reply.code(429).send({
+          error: `Лимит рекламы на сегодня исчерпан (${DAILY_ADS_LIMIT}/${DAILY_ADS_LIMIT})`,
+        });
+      }
+
+      if (!config.devMockAuth && user.adReceipts < 1)
+        return reply.code(409).send({ error: 'Ждём подтверждение AdsGram' });
+      const updated = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          energy: { increment: AD_REWARD_ENERGY },
+          adsWatchedToday: watchedToday + 1,
+          ...(!config.devMockAuth ? { adReceipts: { decrement: 1 } } : {}),
+          lastAdResetDate: today,
+        },
+      });
+
+      return {
+        rewardEnergy: AD_REWARD_ENERGY,
+        adsWatchedToday: updated.adsWatchedToday,
+        adsRemaining: Math.max(0, DAILY_ADS_LIMIT - updated.adsWatchedToday),
+        user: serializeUser(updated),
+      };
+    }),
+  );
 }

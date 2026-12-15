@@ -1,16 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Clock,
-  Crown,
-  Gift,
-  PlayCircle,
-  Sparkles,
-  Star,
-  Zap,
-  Flame,
-  X,
-} from 'lucide-react';
+import { Clock, Crown, Gift, PlayCircle, Sparkles, Star, Zap, Flame, X } from 'lucide-react';
 import type { CardDTO, ShopItemDTO, TrophyPayload, UserProfile } from '../types/game';
 import { api } from '../lib/api';
 import { showRewardedAd } from '../lib/adsgram';
@@ -18,6 +8,7 @@ import { hapticImpact, hapticNotification, openStarsInvoice } from '../lib/teleg
 import { CardSvgArt, RARITY_STYLE } from './CyberIcons';
 
 interface ShopScreenProps {
+  onArsenal: () => void;
   user: UserProfile;
   onUserUpdate: (user: UserProfile) => void;
   onRefreshAll: () => Promise<void>;
@@ -26,6 +17,7 @@ interface ShopScreenProps {
 }
 
 export const ShopScreen: React.FC<ShopScreenProps> = ({
+  onArsenal,
   user,
   onUserUpdate,
   onRefreshAll,
@@ -38,7 +30,9 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   const [devMockPayments, setDevMockPayments] = useState(false);
   const [busySlug, setBusySlug] = useState<string | null>(null);
   const [adCountdown, setAdCountdown] = useState<number | null>(null);
-  const [starterTimer, setStarterTimer] = useState(23 * 3600 + 59 * 60 + 42);
+  const [starterTimer, setStarterTimer] = useState(
+    Math.max(0, 86400 - Math.floor((Date.now() - Date.parse(user.createdAt)) / 1000)),
+  );
 
   // Case opening animation modal state
   const [caseOpening, setCaseOpening] = useState(false);
@@ -80,16 +74,14 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
     try {
       const inv = await api.createInvoice(item.slug);
 
-      if (inv.invoiceUrl) {
-        openStarsInvoice(inv.invoiceUrl, async (status) => {
-          if (status === 'paid') {
-            hapticNotification('success');
-            onNotify(`Оплата ${item.starsAmount} ⭐ прошла успешно!`);
-            await onRefreshAll();
-          }
-        });
-      } else if (inv.devMockPayload) {
-        // DEV_MOCK_AUTH simulated Stars fulfillment with case animation
+      if (inv.invoiceUrl || inv.devMockPayload) {
+        if (inv.invoiceUrl) {
+          const url = inv.invoiceUrl;
+          const status = await new Promise<string>((resolve) => {
+            if (!openStarsInvoice(url, resolve)) resolve('external');
+          });
+          if (status !== 'paid' && status !== 'pending') return;
+        }
         const isCase = item.slug === 'legendary_case' || item.slug === 'starter_pack';
         if (isCase) {
           setCaseOpening(true);
@@ -97,13 +89,27 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
           await new Promise((r) => setTimeout(r, 1250));
         }
 
-        const confirmed = await api.confirmDevInvoice(inv.devMockPayload);
+        let card: CardDTO | null = null;
+        if (inv.devMockPayload) {
+          const confirmed = await api.confirmDevInvoice(inv.devMockPayload);
+          onUserUpdate(confirmed.user);
+          card = confirmed.result.droppedCard?.card || null;
+        } else {
+          for (let i = 0; i < 20; i++) {
+            const order = await api.order(inv.transactionId);
+            if (order.status === 'PAID') {
+              card = order.card;
+              break;
+            }
+            if (i === 19 || order.status === 'FAILED')
+              throw Error('Платёж пока не подтверждён. Проверь сообщение бота.');
+            await new Promise((resolve) => setTimeout(resolve, 700));
+          }
+        }
         hapticNotification('success');
-        onUserUpdate(confirmed.user);
         await onRefreshAll();
 
-        if (confirmed.result.droppedCard?.card) {
-          const card = confirmed.result.droppedCard.card;
+        if (card) {
           setRevealedCard(card);
           if (card.rarity === 'LEGENDARY') {
             onLegendaryDrop({
@@ -140,7 +146,17 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
         onNotify('Просмотр рекламы был прерван');
         return;
       }
-      const reward = await api.claimAdReward();
+      let reward;
+      for (let i = 0; i < 8; i++) {
+        try {
+          reward = await api.claimAdReward();
+          break;
+        } catch (err) {
+          if (!(err instanceof Error) || !err.message.includes('подтверждение') || i === 7) throw err;
+          await new Promise((resolve) => setTimeout(resolve, 800));
+        }
+      }
+      if (!reward) return;
       hapticNotification('success');
       setAdsWatched(reward.adsWatchedToday);
       onUserUpdate(reward.user);
@@ -172,6 +188,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
 
   return (
     <div className="space-y-3 pb-4">
+      <h1 className="sectionTitle">Магазин</h1>
       {/* Free Energy via AdsGram */}
       <div className="rounded-2xl glass-panel p-3.5 border border-[#00F0FF]/40 flex items-center justify-between gap-3">
         <div className="min-w-0">
@@ -191,8 +208,8 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
           {adCountdown !== null
             ? `Реклама ${adCountdown}с...`
             : adsWatched >= adsLimit
-            ? 'Лимит'
-            : '+30 ⚡'}
+              ? 'Лимит'
+              : '+30 ⚡'}
         </button>
       </div>
 
@@ -201,10 +218,16 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
         <div className="rounded-2xl p-4 bg-gradient-to-br from-[#9D4EDD]/35 via-[#111420] to-[#FFB703]/20 border border-[#FFB703]/60 shadow-neon-gold relative overflow-hidden">
           <div className="flex items-center justify-between mb-1.5">
             <span className="px-2 py-0.5 rounded-full bg-[#FFB703] text-[#090A0F] text-[10px] font-black">
-              ОДНОРАЗОВОЕ ПРЕДЛОЖЕНИЕ • ×4
+              СТАРТОВЫЙ НАБОР
             </span>
             <span className="text-[11px] font-mono text-[#FFB703] flex items-center gap-1">
-              <Clock className="w-3 h-3" /> {formatStarterTimer(starterTimer)}
+              {starterTimer > 0 ? (
+                <>
+                  <Clock className="w-3 h-3" /> {formatStarterTimer(starterTimer)}
+                </>
+              ) : (
+                'Доступен один раз'
+              )}
             </span>
           </div>
           <h3 className="text-base font-black text-white">{starterPack.title}</h3>
@@ -285,9 +308,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                   >
                     <Gift className="w-10 h-10 text-[#00F0FF]" />
                   </motion.div>
-                  <div className="text-sm font-black text-white tracking-wider">
-                    ДЕШИФРОВКА КЕЙСА...
-                  </div>
+                  <div className="text-sm font-black text-white tracking-wider">ДЕШИФРОВКА КЕЙСА...</div>
                   <div className="text-[11px] text-slate-400 mt-1">Генерация кибер-артефакта</div>
                 </div>
               ) : (
@@ -319,12 +340,12 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                   />
                   <h4 className="text-lg font-black text-white">{revealedCard.name}</h4>
                   <p className="text-xs font-mono text-[#00F0FF] mt-1">
-                    {revealedCard.baseDps} DPS • +{Math.round(revealedCard.baseCritChance * 100)}%
-                    CRIT
+                    {revealedCard.baseDps} DPS • +{Math.round(revealedCard.baseCritChance * 100)}% CRIT
                   </p>
                   <button
                     onClick={() => {
                       setCaseOpening(false);
+                      onArsenal();
                       setRevealedCard(null);
                     }}
                     className="mt-4 w-full py-2.5 rounded-xl bg-gradient-to-r from-[#00F0FF] to-[#9D4EDD] text-[#090A0F] font-black text-xs"

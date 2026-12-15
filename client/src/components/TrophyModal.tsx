@@ -15,13 +15,7 @@ interface TrophyModalProps {
   onNotify: (msg: string) => void;
 }
 
-export const TrophyModal: React.FC<TrophyModalProps> = ({
-  trophy,
-  user,
-  stats,
-  onClose,
-  onNotify,
-}) => {
+export const TrophyModal: React.FC<TrophyModalProps> = ({ trophy, user, stats, onClose, onNotify }) => {
   const storyDataUrl = useMemo(() => {
     if (!trophy) return '';
     return generateStoryCardDataUrl(trophy, user, stats);
@@ -69,7 +63,7 @@ export const TrophyModal: React.FC<TrophyModalProps> = ({
             initial={{ scale: 0.85, y: 24 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.9, opacity: 0 }}
-            className="w-full max-w-sm rounded-2xl glass-panel border border-[#FFB703]/50 shadow-neon-gold p-4 relative overflow-hidden"
+            className="w-full max-w-sm rounded-2xl glass-panel border border-[#FFB703]/50 shadow-neon-gold p-4 relative max-h-[92dvh] overflow-y-auto"
           >
             <button
               onClick={onClose}
@@ -102,9 +96,7 @@ export const TrophyModal: React.FC<TrophyModalProps> = ({
                         +{trophy.rewardCredits.toLocaleString('ru-RU')} CR
                       </span>
                       <span className="text-[#00F0FF]">+{trophy.rewardXp} XP</span>
-                      {trophy.leveledUp && trophy.leveledUp > 0 && (
-                        <span className="text-[#C77DFF]">LVL UP!</span>
-                      )}
+                      {(trophy.leveledUp ?? 0) > 0 && <span className="text-[#C77DFF]">LVL UP!</span>}
                     </div>
                   )}
                   {trophy.droppedCard && (

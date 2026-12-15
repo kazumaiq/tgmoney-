@@ -1,7 +1,7 @@
 # Production image for the CYBER SYNDICATE API + Telegram bot.
 # Build context: repository root  ->  docker build -f server/Dockerfile .
-# If Docker Hub rate-limits you: --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:20-slim
-ARG NODE_IMAGE=node:20-slim
+# If Docker Hub rate-limits you: --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22-slim
+ARG NODE_IMAGE=node:22-slim
 FROM ${NODE_IMAGE}
 
 RUN apt-get update \
@@ -24,4 +24,4 @@ ENV PORT=3001
 EXPOSE 3001
 
 # Sync schema, upsert seed data (idempotent), then start the API.
-CMD ["sh", "-c", "npx prisma db push --skip-generate && npx tsx prisma/seed.ts && node dist/index.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy && npm run db:seed && node dist/index.js"]

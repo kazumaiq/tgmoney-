@@ -8,7 +8,7 @@ import { authenticateRequest } from '../middleware/auth.js';
 /**
  * Telegram WebApp.shareToStory() requires a public HTTPS media URL (data: URLs are not accepted).
  * The client uploads the generated 1080x1920 PNG here, and Telegram downloads it from
- * GET /api/stories/:id.png. Images live 24h in Redis (in-memory fallback if Redis is down).
+ * GET /media/stories/:id.png. Images live 24h in Redis (in-memory fallback if Redis is down).
  */
 const STORY_TTL_SEC = 24 * 60 * 60;
 const MAX_STORY_BYTES = 4 * 1024 * 1024;
@@ -16,7 +16,8 @@ const memoryStore = new Map<string, { data: Buffer; expiresAt: number }>();
 
 function publicBaseUrl(request: FastifyRequest): string {
   if (config.publicApiUrl) return config.publicApiUrl;
-  const proto = (request.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0] || request.protocol;
+  const proto =
+    (request.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0] || request.protocol;
   const host = (request.headers['x-forwarded-host'] as string | undefined) || request.headers.host;
   return `${proto}://${host}`;
 }
@@ -29,7 +30,9 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const buffer = Buffer.from(parsed.data.dataUrl.slice('data:image/png;base64,'.length), 'base64');
-    const isPng = buffer.length > 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    const isPng =
+      buffer.length > 8 &&
+      buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     if (!isPng || buffer.length > MAX_STORY_BYTES) {
       return reply.code(400).send({ error: 'Некорректное изображение или превышен размер 4 МБ' });
     }
@@ -49,13 +52,14 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       for (const [key, value] of memoryStore) {
         if (value.expiresAt <= now) memoryStore.delete(key);
       }
+      if (memoryStore.size >= 32) return reply.code(503).send({ error: 'Story storage full' });
       memoryStore.set(id, { data: buffer, expiresAt: now + STORY_TTL_SEC * 1000 });
     }
 
-    return { id, url: `${publicBaseUrl(request)}/api/stories/${id}.png` };
+    return { id, url: `${publicBaseUrl(request)}/media/stories/${id}.png` };
   });
 
-  app.get('/api/stories/:file', async (request, reply) => {
+  app.get('/media/stories/:file', async (request, reply) => {
     const parsed = z
       .object({ file: z.string().regex(/^[0-9a-f-]{36}\.png$/) })
       .safeParse(request.params);

@@ -1,3 +1,4 @@
+import { action } from '../lib/action.js';
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '../lib/prisma.js';
 import { authenticateRequest } from '../middleware/auth.js';
@@ -38,26 +39,29 @@ export async function profileRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.post('/api/profile/claim-passive', { preHandler: authenticateRequest }, async (request, reply) => {
-    const user = request.currentUser;
-    const now = new Date();
-    const accrued = calculateAccruedPassiveCredits(user, now);
+  app.post(
+    '/api/profile/claim-passive',
+    { preHandler: authenticateRequest },
+    action(async (request, reply, prisma, user, after) => {
+      const now = new Date();
+      const accrued = calculateAccruedPassiveCredits(user, now);
 
-    if (accrued <= 0) {
-      return reply.code(400).send({ error: 'Пока нет накопленного пассивного дохода' });
-    }
+      if (accrued <= 0) {
+        return reply.code(400).send({ error: 'Пока нет накопленного пассивного дохода' });
+      }
 
-    const updated = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        credits: { increment: BigInt(accrued) },
-        lastPassiveClaimAt: now,
-      },
-    });
+      const updated = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          credits: { increment: BigInt(accrued) },
+          lastPassiveClaimAt: now,
+        },
+      });
 
-    return {
-      claimed: accrued,
-      user: serializeUser(updated),
-    };
-  });
+      return {
+        claimed: accrued,
+        user: serializeUser(updated),
+      };
+    }),
+  );
 }

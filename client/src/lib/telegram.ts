@@ -27,7 +27,7 @@ interface TelegramWebApp {
     params?: {
       text?: string;
       widget_link?: { url: string; name?: string };
-    }
+    },
   ) => void;
   HapticFeedback?: TelegramHapticFeedback;
 }
@@ -68,7 +68,7 @@ export function getAuthHeader(): string {
   if (wa?.initData) {
     return `tma ${wa.initData}`;
   }
-  const devMock = import.meta.env.VITE_DEV_MOCK_AUTH === 'true' || import.meta.env.DEV;
+  const devMock = import.meta.env.VITE_DEV_MOCK_AUTH === 'true' && import.meta.env.DEV;
   if (devMock) {
     return 'tma dev_mock';
   }
@@ -110,10 +110,7 @@ export function openTelegramShareLink(url: string, text: string): void {
   }
 }
 
-export function openStarsInvoice(
-  invoiceUrl: string,
-  callback?: (status: string) => void
-): boolean {
+export function openStarsInvoice(invoiceUrl: string, callback?: (status: string) => void): boolean {
   const wa = getWebApp();
   if (wa?.openInvoice) {
     wa.openInvoice(invoiceUrl, callback);
@@ -136,7 +133,7 @@ export function shareStoryToTelegram(
   mediaUrl: string | null,
   dataUrl: string,
   text: string,
-  botLink: string
+  botLink: string,
 ): 'shared' | 'fallback_download' {
   const wa = getWebApp();
   if (mediaUrl && wa?.shareToStory && isRunningInTelegram()) {

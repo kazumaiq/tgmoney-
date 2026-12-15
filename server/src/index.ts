@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { webhookCallback } from 'grammy';
-import { config } from './config.js';
+import { config, hasRealBotToken } from './config.js';
 import { initRedis } from './lib/redis.js';
 import { prisma } from './lib/prisma.js';
 import { getBot, startBot } from './bot/bot.js';
@@ -13,6 +13,12 @@ import { shopRoutes } from './routes/shop.js';
 import { storyRoutes } from './routes/stories.js';
 
 async function bootstrap() {
+  if (
+    config.botMode === 'webhook' &&
+    (!config.webhookUrl || !/^[a-zA-Z0-9_-]{24,256}$/.test(config.webhookSecret))
+  )
+    throw Error('Check WEBHOOK_SECRET and WEBHOOK_URL');
+  if (!config.isDev && !hasRealBotToken()) throw Error('BOT_TOKEN required');
   const app = Fastify({
     logger: {
       level: config.isDev ? 'info' : 'warn',
@@ -24,14 +30,16 @@ async function bootstrap() {
   });
 
   await app.register(cors, {
-    origin: true,
+    origin: config.isDev
+      ? ['http://localhost:5173', 'http://127.0.0.1:5173']
+      : new URL(config.webappUrl).origin,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Dev-User-Id'],
   });
 
   // Healthcheck
-  app.get('/api/health', async () => {
+  app.get('/health', async () => {
     await prisma.$queryRaw`SELECT 1`;
     return {
       status: 'ok',
@@ -44,13 +52,14 @@ async function bootstrap() {
 
   // Telegram Bot Webhook endpoint (used when BOT_MODE=webhook)
   const bot = getBot();
-  const webhookHandler = bot
-    ? webhookCallback(bot, 'fastify', {
-        ...(config.webhookSecret ? { secretToken: config.webhookSecret } : {}),
-      })
-    : null;
+  const webhookHandler =
+    bot && config.botMode === 'webhook' && config.webhookSecret
+      ? webhookCallback(bot, 'fastify', {
+          ...(config.webhookSecret ? { secretToken: config.webhookSecret } : {}),
+        })
+      : null;
 
-  app.post('/api/telegram/webhook', async (request, reply) => {
+  app.post('/telegram/webhook', async (request, reply) => {
     if (!webhookHandler) {
       return reply.code(503).send({ error: 'Bot not configured' });
     }
@@ -68,9 +77,9 @@ async function bootstrap() {
   await initRedis();
   await startBot();
 
-  await app.listen({ port: config.port, host: '0.0.0.0' });
+  await app.listen({ port: config.port, host: config.devMockAuth ? '127.0.0.1' : '0.0.0.0' });
   console.log(
-    `[Server] CYBER SYNDICATE API listening on http://localhost:${config.port} (DEV_MOCK_AUTH=${config.devMockAuth})`
+    `[Server] CYBER SYNDICATE API listening on http://localhost:${config.port} (DEV_MOCK_AUTH=${config.devMockAuth})`,
   );
 }
 

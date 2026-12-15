@@ -30,7 +30,7 @@ export async function showRewardedAd(options?: AdWatchOptions): Promise<{
   simulated: boolean;
 }> {
   const blockId = import.meta.env.VITE_ADSGRAM_BLOCK_ID || '';
-  const isDevMock = import.meta.env.VITE_DEV_MOCK_AUTH === 'true' || import.meta.env.DEV;
+  const isDevMock = import.meta.env.VITE_DEV_MOCK_AUTH === 'true' && import.meta.env.DEV;
 
   if (window.Adsgram && blockId && blockId !== 'int-0000') {
     try {

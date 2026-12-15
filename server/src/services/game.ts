@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { User, Card, UserCard, CardRarity } from '@prisma/client';
-import { prisma } from '../lib/prisma.js';
+import type { Prisma } from '@prisma/client';
+import { prisma as root } from '../lib/prisma.js';
 import { config } from '../config.js';
 
 export const NORMAL_MAX_ENERGY = 100;
@@ -17,7 +18,11 @@ export function isUserVip(user: Pick<User, 'vipUntil'>, now = new Date()): boole
 /**
  * Lazy energy regeneration recalculated from energyUpdatedAt on every profile/action call.
  */
-export async function syncUserEnergy(user: User, now = new Date()): Promise<User> {
+export async function syncUserEnergy(
+  user: User,
+  now = new Date(),
+  prisma: Prisma.TransactionClient = root,
+): Promise<User> {
   const vip = isUserVip(user, now);
   const targetMaxEnergy = vip ? VIP_MAX_ENERGY : NORMAL_MAX_ENERGY;
   const regenMs = vip ? VIP_REGEN_MS : NORMAL_REGEN_MS;
@@ -78,7 +83,7 @@ export interface PlayerStats {
 export function calculatePlayerStats(
   user: User,
   equippedCards: Array<UserCard & { card: Card }>,
-  now = new Date()
+  now = new Date(),
 ): PlayerStats {
   const baseDamage = 10 + user.level * 5;
 
@@ -155,7 +160,11 @@ export function buildRaidInviteLink(inviteCode: string): string {
   return `https://t.me/${config.botUsername}/${config.appName}?startapp=raid_${inviteCode}`;
 }
 
-export async function grantCardToUser(userId: number, cardId: number): Promise<{
+export async function grantCardToUser(
+  userId: number,
+  cardId: number,
+  prisma: Prisma.TransactionClient = root,
+): Promise<{
   userCard: UserCard & { card: Card };
   isNew: boolean;
 }> {
@@ -195,7 +204,8 @@ export async function grantCardToUser(userId: number, cardId: number): Promise<{
 }
 
 export async function rollCardByRarityWeights(
-  weights: Partial<Record<CardRarity, number>>
+  weights: Partial<Record<CardRarity, number>>,
+  prisma: Prisma.TransactionClient = root,
 ): Promise<Card> {
   const entries = Object.entries(weights) as Array<[CardRarity, number]>;
   const totalWeight = entries.reduce((sum, [, w]) => sum + w, 0);
@@ -218,18 +228,27 @@ export async function rollCardByRarityWeights(
   return cards[Math.floor(Math.random() * cards.length)];
 }
 
-export async function rollBossDropCard(isElite: boolean): Promise<Card> {
+export async function rollBossDropCard(
+  isElite: boolean,
+  prisma: Prisma.TransactionClient = root,
+): Promise<Card> {
   if (isElite) {
-    return rollCardByRarityWeights({
-      RARE: 55,
-      EPIC: 37,
-      LEGENDARY: 8,
-    });
+    return rollCardByRarityWeights(
+      {
+        RARE: 55,
+        EPIC: 37,
+        LEGENDARY: 8,
+      },
+      prisma,
+    );
   }
-  return rollCardByRarityWeights({
-    COMMON: 62,
-    RARE: 28,
-    EPIC: 8.5,
-    LEGENDARY: 1.5,
-  });
+  return rollCardByRarityWeights(
+    {
+      COMMON: 62,
+      RARE: 28,
+      EPIC: 8.5,
+      LEGENDARY: 1.5,
+    },
+    prisma,
+  );
 }
